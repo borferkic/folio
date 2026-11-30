@@ -31,6 +31,7 @@
   "%1 will be deleted permanently. This can't be undone.": "%1 se eliminará permanentemente. Esto no se puede deshacer.",
   "%1 · %2": "%1 · %2",
   "%1 × %2": "%1 × %2",
+  "%1 — %2 of %3": "%1 — %2 de %3",
   "%1: %2": "%1: %2",
   "%Ln items": {
     "one": "%Ln elemento",
@@ -304,6 +305,7 @@
   "Password": "Contraseña",
   "Paste": "Pegar",
   "Paste Into Folder": "Pegar en la carpeta",
+  "Pause": "Pausar",
   "Pause (K)": "Pausar (K)",
   "Permission was refused.": "Se denegó el permiso.",
   "Permissions": "Permisos",
@@ -388,6 +390,7 @@
     "many": "Restaurando %Ln elementos…",
     "other": "Restaurando %Ln elementos…"
   },
+  "Resume": "Reanudar",
   "Save": "Guardar",
   "Scroll": "Desplazar",
   "Search %1": "Buscar en %1",
@@ -444,6 +447,7 @@
   "This computer can't make %1 drives.": "Esta computadora no puede crear unidades %1.",
   "This folder is empty": "Esta carpeta está vacía",
   "This folder no longer exists.": "Esta carpeta ya no existe.",
+  "Total: %1 of %2 files · %3 of %4 · %5/s · %6 left": "Total: %1 de %2 archivos · %3 de %4 · %5/s · faltan %6",
   "Trash": "Papelera",
   "Try again once the work under way is done.": "Inténtalo de nuevo cuando termine la operación en curso.",
   "Type a path or a server's address": "Escribir una ruta o la dirección de un servidor",

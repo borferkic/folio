@@ -2249,6 +2249,52 @@ private slots:
         QVERIFY(QFile::exists(from.filePath("box/z/2.txt")));
     }
 
+    void fileOpsCountWhatTheyCopy()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("from/inner"));
+        QVERIFY(QDir(dir.path()).mkpath("to"));
+        write(dir.filePath("from/a"), "12345");
+        write(dir.filePath("from/inner/b"), "123");
+        FileOps::Job job;
+        QString error;
+        FileOps::transfer({dir.filePath("from")}, dir.filePath("to"), FileOps::Copy, &error, {}, &job);
+        QCOMPARE(error, QString());
+        QCOMPARE(job.totalBytes.load(), 8);
+        QCOMPARE(job.bytes.load(), 8);
+        QCOMPARE(job.totalFiles.load(), 2);
+        QCOMPARE(job.files.load(), 2);
+
+        // A move on one drive is a rename: there's nothing to copy.
+        FileOps::Job move;
+        FileOps::transfer({dir.filePath("from/a")}, dir.filePath("to"), FileOps::Move, &error, {}, &move);
+        QCOMPARE(error, QString());
+        QCOMPARE(move.totalBytes.load(), 0);
+    }
+
+    void fileOpsHoldAPausedCopy()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("to"));
+        write(dir.filePath("a"), "12345");
+        FileOps::Job job;
+        job.paused = true;
+        QString error;
+        std::unique_ptr<QThread> copy(QThread::create([&] {
+            FileOps::transfer({dir.filePath("a")}, dir.filePath("to"), FileOps::Copy, &error, {}, &job);
+        }));
+        copy->start();
+        const bool finishedWhilePaused = copy->wait(500);
+        const qint64 copiedWhilePaused = job.bytes;
+        job.paused = false;
+        QVERIFY(copy->wait(5000));
+        QVERIFY(!finishedWhilePaused);
+        QCOMPARE(copiedWhilePaused, 0);
+        QCOMPARE(error, QString());
+        QCOMPARE(job.bytes.load(), 5);
+        QCOMPARE(QFileInfo(dir.filePath("to/a")).size(), 5);
+    }
+
     void fileOpsCopyLinksAsWritten()
     {
         // A link relative to its folder points into the copy, not back at

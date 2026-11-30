@@ -78,6 +78,8 @@ FileOps::~FileOps() {
 }
 
 void FileOps::deleteWhenDone() {
+    // Paused work would stay that way with no way to resume it.
+    setPaused(false);
     // Checked once each piece of work has finished, and what it went on
     // to (an extraction placing what it unpacked) has started.
     connect(this, &FileOps::busyChanged, this, &FileOps::deleteIfDone, Qt::QueuedConnection);
@@ -241,6 +243,12 @@ static bool writeAll(int fd, const char *data, qint64 size) {
     return true;
 }
 
+static qint64 monotonicMs() {
+    timespec now{};
+    ::clock_gettime(CLOCK_MONOTONIC, &now);
+    return qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+}
+
 // Copies a file a piece at a time, so a big one can be stopped partway (and
 // is then removed), counting what's copied. copy_file_range lets the kernel
 // do the copying, which on btrfs shares the blocks rather than copying them;
@@ -258,9 +266,21 @@ static bool copyFile(const QString &from, const QString &to, FileOps::Job *job) 
     if (source < 0 || !in.open(source, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)
         || !out.open(QIODevice::WriteOnly | QIODevice::NewOnly, in.permissions()))
         return false;
+    if (job) {
+        const QMutexLocker lock(&job->mutex);
+        job->file = QFileInfo(from).fileName();
+        job->fileSize = in.size();
+        job->fileBytes = 0;
+        if (job->started == 0)
+            job->started = monotonicMs();
+    }
     bool kernel = true, ok = true;
+    // How far the copy has got, and had a piece earlier.
+    qint64 written = 0, previous = 0;
     QByteArray buffer;
     for (;;) {
+        while (job && job->paused && !job->cancelled)
+            ::usleep(stopCheckMs * 1000);
         if (job && job->cancelled) {
             ok = false;
             break;
@@ -292,8 +312,19 @@ static bool copyFile(const QString &from, const QString &to, FileOps::Job *job) 
             ok = n == 0;
             break;
         }
-        if (job)
+        // Keeps no more than a piece or two waiting in memory, so what's
+        // shown as copied is close to what's on a slow drive. A hint only:
+        // where it can't be done, nothing changes.
+        ::sync_file_range(out.handle(), written, n, SYNC_FILE_RANGE_WRITE);
+        if (written > previous)
+            ::sync_file_range(out.handle(), previous, written - previous,
+                              SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
+        previous = written;
+        written += n;
+        if (job) {
             job->bytes += n;
+            job->fileBytes += n;
+        }
     }
     // Some drives (FAT) keep no permissions; the copy is still a copy.
     if (ok)
@@ -301,6 +332,8 @@ static bool copyFile(const QString &from, const QString &to, FileOps::Job *job) 
     out.close();
     if (!ok)
         out.remove();
+    else if (job)
+        ++job->files;
     return ok;
 }
 
@@ -680,13 +713,36 @@ QStringList FileOps::clashes(const QStringList &paths, const QString &folder) {
     return clash;
 }
 
+// Adds the files in `path`, and their size, to what the job has to copy.
+// Links are made again, not copied, so they count for nothing.
+static void measure(const QString &path, FileOps::Job &job) {
+    const QFileInfo info(path);
+    if (job.cancelled || info.isSymLink())
+        return;
+    if (!info.isDir()) {
+        job.totalBytes += info.size();
+        ++job.totalFiles;
+        return;
+    }
+    const auto entries = QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const QFileInfo &entry : entries)
+        measure(entry.filePath(), job);
+}
+
 QStringList FileOps::transfer(const QStringList &paths, const QString &folder, Mode mode, QString *error,
                               const QHash<QString, Choice> &choices, Job *job, QList<Step> *steps) {
     QStringList made;
     const QString target = QDir::cleanPath(folder);
     const QStringList outer = outermost(paths);
-    if (job)
+    if (job) {
         job->total = outer.size();
+        // A move on one drive is a rename: there's nothing to copy.
+        for (const QString &path : outer) {
+            const bool move = mode == Move || (mode == Drop && sameDrive(path, target));
+            if (choices.value(path, KeepBoth) != Skip && !(move && sameDrive(path, target)))
+                measure(path, *job);
+        }
+    }
     for (const QString &path : outer) {
         if (job && job->cancelled)
             break;
@@ -814,6 +870,25 @@ QStringList FileOps::localPaths(const QList<QUrl> &urls) const {
     return paths;
 }
 
+static QVariantMap progressOf(const FileOps::Job &job) {
+    const qint64 total = job.totalBytes, started = job.started;
+    if (total <= 0 || started == 0)
+        return {};
+    const qint64 bytes = job.bytes, elapsed = monotonicMs() - started;
+    const qint64 speed = elapsed > 0 ? bytes * 1000 / elapsed : 0;
+    const QMutexLocker lock(&job.mutex);
+    return {{"paused", job.paused.load()},
+            {"name", job.file},
+            {"fileBytes", job.fileBytes.load()},
+            {"fileSize", job.fileSize.load()},
+            {"bytes", bytes},
+            {"totalBytes", total},
+            {"files", job.files.load()},
+            {"totalFiles", job.totalFiles.load()},
+            {"speed", speed},
+            {"seconds", speed > 0 ? qMax<qint64>(0, total - bytes) / speed : -1}};
+}
+
 template <typename Work, typename Done>
 bool FileOps::inBackground(const std::function<QString(const Job &)> &label, Work work, Done done, Lane lane) {
     // Asked about first, work can find another pane's under way by now.
@@ -828,7 +903,16 @@ bool FileOps::inBackground(const std::function<QString(const Job &)> &label, Wor
     auto *watcher = new QFutureWatcher<std::invoke_result_t<Work, Job &>>(this);
     // How far it's got, a few times a second.
     auto *timer = new QTimer(watcher);
-    connect(timer, &QTimer::timeout, this, [this, job, label] { setBusy(label(*job)); });
+    connect(timer, &QTimer::timeout, this, [this, job, label] {
+        if (!job->paused)
+            m_progress = progressOf(*job);
+        const QString busy = label(*job);
+        // The label may not change while the numbers do.
+        if (busy == m_busy)
+            emit busyChanged();
+        else
+            setBusy(busy);
+    });
     timer->start(200);
     // Closing the last window doesn't quit Folio under the work: it runs on
     // until `done` has finished it, and whatever `done` starts holds on too.
@@ -837,6 +921,7 @@ bool FileOps::inBackground(const std::function<QString(const Job &)> &label, Wor
         timer->stop();
         watcher->deleteLater();
         m_job.reset();
+        m_progress.clear();
         release();
         setBusy({});
         renumber(*job);
@@ -853,6 +938,20 @@ void FileOps::cancel() {
         m_killed = true;
         m_process->kill();
     }
+}
+
+void FileOps::setPaused(bool paused) {
+    if (!m_job || m_job->paused == paused)
+        return;
+    const qint64 now = monotonicMs();
+    // Time spent paused doesn't count against the speed.
+    if (paused)
+        m_pausedAt = now;
+    else if (const qint64 started = m_job->started; started > 0)
+        m_job->started = started + now - qMax(m_pausedAt, started);
+    m_job->paused = paused;
+    m_progress.insert("paused", paused);
+    emit busyChanged();
 }
 
 // "Restoring 3 of 120 items…" once there are several, `one` before that.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QMutex>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -24,6 +25,7 @@ class QProcess;
 class FileOps : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QVariantMap progress READ progress NOTIFY busyChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(int cutCount READ cutCount NOTIFY clipboardChanged)
     Q_PROPERTY(QVariantMap clash READ clash NOTIFY clashChanged)
@@ -34,6 +36,9 @@ public:
     ~FileOps() override;
 
     QString busy() const { return m_busy; }
+    // While copying: {paused, name, fileBytes, fileSize, bytes, totalBytes,
+    // files, totalFiles, speed (bytes a second), seconds (left)}, or empty.
+    QVariantMap progress() const { return m_progress; }
     bool canPaste() const;
     // How many items the clipboard holds cut, and whether `path` is one or inside one, which the views draw dimmer.
     int cutCount() const { return int(m_cut.size()); }
@@ -43,9 +48,20 @@ public:
     // the worker counts and checks, the UI thread shows and asks.
     struct Job {
         std::atomic<bool> cancelled = false;
+        // Holds a copy where it is until resumed or stopped.
+        std::atomic<bool> paused = false;
         std::atomic<int> done = 0, total = 0;
         // Bytes copied so far, for showing progress through one big file.
         std::atomic<qint64> bytes = 0;
+        // What there is to copy, counted before starting; zero when nothing
+        // has to be (a move on one drive) or for other work.
+        std::atomic<qint64> totalBytes = 0;
+        std::atomic<int> files = 0, totalFiles = 0;
+        // The file being copied: its name (under the mutex), size and how
+        // far it's got, and when the first one started (ms since boot).
+        mutable QMutex mutex;
+        QString file;
+        std::atomic<qint64> fileSize = 0, fileBytes = 0, started = 0;
         // A single folder counts what's in it as its items, set by the
         // worker once it has listed it.
         QString countIn;
@@ -186,6 +202,8 @@ public:
 
     // Stops the work under way at the next file; what's done stays done.
     Q_INVOKABLE void cancel();
+    // Holds the copy under way, or lets it carry on.
+    Q_INVOKABLE void setPaused(bool paused);
     // Deletes this once the work under way is done, for a pane that's
     // closed: what the work changes still reaches the history.
     void deleteWhenDone();
@@ -354,6 +372,8 @@ private:
                       const QString &stopped, const std::function<void(QProcess *, int)> &finished);
 
     QString m_busy;
+    QVariantMap m_progress;
+    qint64 m_pausedAt = 0;
     // The clipboard's cut items, read once each time it changes.
     QSet<QString> m_cut;
     std::shared_ptr<Job> m_job;

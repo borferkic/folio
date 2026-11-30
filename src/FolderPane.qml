@@ -429,11 +429,22 @@ FocusScope {
             }
             onTriggered: shown = working.length > 0
         }
+        // Loaded only while copying, once that has taken a second.
+        Loader {
+            id: copying
+            readonly property bool shown: slowWork.shown && fileOps.progress.totalBytes !== undefined
+                                          && !backend.message && !backend.folder.error
+            Layout.fillWidth: true
+            active: shown
+            visible: shown
+            source: "CopyProgress.qml"
+        }
+
         // Problems and slow work are said in the window, not swallowed.
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 40
-            visible: bannerText.text.length > 0
+            visible: bannerText.text.length > 0 && !copying.shown
             color: backend.message.length > 0 || backend.folder.error.length > 0 ? Qt.alpha(theme.red, 0.14) : Qt.alpha(theme.accent, 0.10)
             RowLayout {
                 anchors.fill: parent

@@ -31,6 +31,7 @@
   "%1 will be deleted permanently. This can't be undone.": "%1 will be deleted permanently. This can't be undone.",
   "%1 · %2": "%1 · %2",
   "%1 × %2": "%1 × %2",
+  "%1 — %2 of %3": "%1 — %2 of %3",
   "%1: %2": "%1: %2",
   "%Ln items": {
     "one": "%Ln item",
@@ -285,6 +286,7 @@
   "Password": "Password",
   "Paste": "Paste",
   "Paste Into Folder": "Paste Into Folder",
+  "Pause": "Pause",
   "Pause (K)": "Pause (K)",
   "Permission was refused.": "Permission was refused.",
   "Permissions": "Permissions",
@@ -359,6 +361,7 @@
     "one": "Restoring %Ln item…",
     "other": "Restoring %Ln items…"
   },
+  "Resume": "Resume",
   "Save": "Save",
   "Scroll": "Scroll",
   "Search %1": "Search %1",
@@ -414,6 +417,7 @@
   "This computer can't make %1 drives.": "This computer can't make %1 drives.",
   "This folder is empty": "This folder is empty",
   "This folder no longer exists.": "This folder no longer exists.",
+  "Total: %1 of %2 files · %3 of %4 · %5/s · %6 left": "Total: %1 of %2 files · %3 of %4 · %5/s · %6 left",
   "Trash": "Trash",
   "Try again once the work under way is done.": "Try again once the work under way is done.",
   "Type a path or a server's address": "Type a path or a server's address",
