@@ -8858,6 +8858,14 @@ private slots:
         QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
         QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, QPoint(500, 60));
         QTRY_COMPARE(backend.folder()->selectedPaths(), QStringList({home.filePath("a")}));
+
+        // A band started with Ctrl held adds to what's selected.
+        QTest::mousePress(window, Qt::LeftButton, Qt::ControlModifier, QPoint(200, 100));
+        for (int step = 1; step <= 10; ++step)
+            QTest::mouseEvent(QTest::MouseMove, window, Qt::NoButton, Qt::ControlModifier,
+                              QPoint(200 + step * 30, 100 + step * 15));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::ControlModifier, QPoint(500, 250));
+        QTRY_COMPARE(backend.folder()->selectedCount(), 4);
     }
 
     void folderViewsKeepNoCacheBuffer_data()
