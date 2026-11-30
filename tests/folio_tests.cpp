@@ -1,3 +1,4 @@
+#include <QStyleHints>
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMetaType>
@@ -8848,6 +8849,14 @@ private slots:
 
         // A click on a tile's picture still picks that tile.
         QTest::mouseClick(window, Qt::LeftButton, {}, QPoint(100, 60));
+        QTRY_COMPARE(backend.folder()->selectedPaths(), QStringList({home.filePath("a")}));
+
+        // Ctrl+click adds another one, and a second Ctrl+click takes it out.
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, QPoint(500, 60));
+        QTRY_COMPARE(backend.folder()->selectedCount(), 2);
+        QVERIFY(backend.folder()->selectedPaths().contains(home.filePath("c")));
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, QPoint(500, 60));
         QTRY_COMPARE(backend.folder()->selectedPaths(), QStringList({home.filePath("a")}));
     }
 

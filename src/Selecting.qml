@@ -2,7 +2,7 @@ import QtQuick
 
 // How a view selects, shared by the grid, the list and the column view:
 // click selects one, Shift+click or Shift+arrows a range from the anchor,
-// Alt+click adds or removes one, and moving the cursor with the arrows
+// Ctrl+click or Alt+click adds or removes one, and moving the cursor with the arrows
 // selects what it lands on. The selection itself lives in the folder model.
 QtObject {
     // The ListView or GridView whose currentIndex is the cursor.
@@ -60,7 +60,7 @@ QtObject {
             return
         if (modifiers & Qt.ShiftModifier) {
             backend.folder.selectRange(anchor < 0 ? index : anchor, index, (modifiers & Qt.AltModifier) !== 0)
-        } else if (modifiers & Qt.AltModifier) {
+        } else if (modifiers & (Qt.AltModifier | Qt.ControlModifier)) {
             backend.folder.toggleSelected(index)
             setAnchor(index)
         } else {
